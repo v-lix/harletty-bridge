@@ -770,6 +770,18 @@ impl DolbyPipeline {
         }
     }
 
+    /// Finish a held core once, keeping the current input and decoder state.
+    /// An input change already emitted the previous core before switching.
+    pub fn drain(&mut self, shared: &mut SharedState, result: &mut RPushResult) -> AfterPush {
+        if !self.eac3_active {
+            return AfterPush::Continue;
+        }
+        match self.finish_presentation(shared, result) {
+            Ok(()) => AfterPush::Continue,
+            Err(()) => AfterPush::ResetPipeline,
+        }
+    }
+
     /// Resolve the pending presentation, applying the pipeline's failure
     /// policy: strict mode surfaces the error and resets, as every other decode
     /// failure here does.
@@ -1198,6 +1210,20 @@ pub(crate) mod test_bridge {
                 }
             };
             if after == AfterPush::ResetPipeline {
+                self.dolby.reset(&self.shared);
+                self.shared.declared_object_channels = None;
+                self.locked = None;
+            }
+            result
+        }
+
+        pub(crate) fn drain(&mut self) -> RPushResult {
+            let mut result = RPushResult {
+                frames: RVec::new(),
+                error_message: RString::new(),
+                did_reset: false,
+            };
+            if self.dolby.drain(&mut self.shared, &mut result) == AfterPush::ResetPipeline {
                 self.dolby.reset(&self.shared);
                 self.shared.declared_object_channels = None;
                 self.locked = None;
@@ -1725,6 +1751,10 @@ impl FamilyPipeline for DolbyPipeline {
     /// What one Dolby input holds across bursts: [`DolbyPipeline::leave`].
     fn leave_stream(&mut self, shared: &mut SharedState, out: &mut RPushResult) -> AfterPush {
         DolbyPipeline::leave(self, shared, out)
+    }
+
+    fn drain(&mut self, shared: &mut SharedState, out: &mut RPushResult) -> AfterPush {
+        DolbyPipeline::drain(self, shared, out)
     }
 
     fn configure(&mut self, key: &str, value: &str) -> Option<bool> {

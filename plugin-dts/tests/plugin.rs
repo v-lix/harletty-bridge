@@ -107,3 +107,32 @@ fn a_dts_stream_is_claimed_and_decoded() {
     assert!(bridge.supported_drc_modes().is_empty());
     assert!(!bridge.set_drc_mode("Standard".into()));
 }
+
+#[test]
+fn drain_releases_only_a_complete_final_core_and_reset_discards_it() {
+    let mut bridge = lib().new_bridge()(false);
+    assert!(bridge.drain().frames.is_empty());
+    let core = &DTS[..DTS.len() / 10];
+    for reset in [false, true] {
+        let pushed = bridge.push_packet(RSlice::from_slice(core), RInputTransport::Raw, 0);
+        assert!(pushed.error_message.is_empty());
+        assert!(pushed.frames.is_empty());
+        if reset {
+            bridge.reset();
+        }
+        let tail = bridge.drain();
+        assert!(!tail.did_reset);
+        assert!(tail.error_message.is_empty());
+        assert_eq!(tail.frames.len(), usize::from(!reset));
+        assert!(bridge.drain().frames.is_empty());
+    }
+
+    // A drain preserves a partial input for a host that continues the stream.
+    let (head, rest) = core.split_at(core.len() / 2);
+    for (part, expected) in [(head, 0), (rest, 1)] {
+        let pushed = bridge.push_packet(RSlice::from_slice(part), RInputTransport::Raw, 0);
+        assert!(pushed.frames.is_empty());
+        let tail = bridge.drain();
+        assert_eq!(tail.frames.len(), expected);
+    }
+}

@@ -21,4 +21,9 @@
 # (bridge/tests/iamf_carrier.rs) cuts its vectors with (#831). For
 # harletty 0.9.0 the pin was the merge commit of #831, v0.7.0 not being out yet;
 # bridge_api is the same 0.6.0 in both.
+#
+# This is the upstream release pin. The binaural branch needs the matching
+# v-lix/Omniphony binaural checkout beside it for bridge_api 0.7 and
+# FormatBridge::drain. CoreELEC pins that checkout in the omniphony recipe.
+# CI using the upstream host below cannot build the fork's plugins.
 v0.7.0

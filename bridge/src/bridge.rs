@@ -467,6 +467,22 @@ impl FamilyPipeline for Families {
         AfterPush::Continue
     }
 
+    /// The previous family already released its complete frames on the
+    /// switch. Only the current family can still have audio to drain.
+    fn drain(&mut self, shared: &mut SharedState, out: &mut RPushResult) -> AfterPush {
+        #[cfg(feature = "dts")]
+        if self.dts_active {
+            return self.dts.drain(shared, out);
+        }
+        #[cfg(feature = "dolby")]
+        return self.dolby.drain(shared, out);
+        #[cfg(not(feature = "dolby"))]
+        {
+            let _ = (shared, out);
+            AfterPush::Continue
+        }
+    }
+
     /// IAMF keeps its sequence configuration across a reset: after a panic in
     /// its path, it is rebuilt from the next sequence header.
     fn discard_after_panic(&mut self) {
@@ -1666,5 +1682,126 @@ mod panic_guard_tests {
             "{}",
             after.error_message
         );
+    }
+}
+
+#[cfg(all(test, feature = "dolby"))]
+mod drain_tests {
+    use super::*;
+
+    /// One independent E-AC-3 access unit: the bridge holds it until the next
+    /// unit says whether a dependent follows it.
+    const INDEPENDENT: &[u8] = include_bytes!("../../eac3/tests/data/aht_independent_stereo.bin");
+
+    /// What a stream one access unit long decodes to: nothing until the host
+    /// drains, then the held unit, once.
+    #[test]
+    fn a_drain_emits_the_held_access_unit_once() {
+        let mut bridge = AtmosBridge::new(false);
+        let pushed = bridge.push_packet(RSlice::from_slice(INDEPENDENT), RInputTransport::Raw, 0);
+        assert!(pushed.frames.is_empty(), "the unit is held, not emitted");
+
+        let drained = bridge.drain();
+        assert!(
+            drained.error_message.is_empty(),
+            "{}",
+            drained.error_message
+        );
+        assert!(!drained.did_reset);
+        assert_eq!(drained.frames.len(), 1);
+        assert!(drained.frames[0].sample_count > 0);
+        assert!(
+            bridge.drain().frames.is_empty(),
+            "a second drain finds nothing"
+        );
+    }
+
+    /// A reset is a seek: the unit it seeks away from is discarded, not
+    /// emitted by a later drain.
+    #[test]
+    fn a_reset_discards_what_a_drain_would_emit() {
+        let mut bridge = AtmosBridge::new(false);
+        bridge.push_packet(RSlice::from_slice(INDEPENDENT), RInputTransport::Raw, 0);
+        bridge.reset();
+        assert!(bridge.drain().frames.is_empty());
+    }
+
+    /// Switching emits the held E-AC-3 unit before the DTS audio. The final
+    /// DTS core waits for a possible extension until the host drains.
+    #[cfg(feature = "dts")]
+    fn switch_to_dts(transport: RInputTransport) {
+        const DTS: &[u8] = include_bytes!("../../harletty/tests/fixtures/dts_core_tone_10f.dts");
+        let mut bridge = AtmosBridge::new(false);
+        let pushed = bridge.push_packet(RSlice::from_slice(INDEPENDENT), transport, 0x15);
+        assert!(pushed.error_message.is_empty(), "{}", pushed.error_message);
+        assert!(pushed.frames.is_empty());
+        if matches!(transport, RInputTransport::Raw) {
+            // A new input_codec lets the raw stream sniff again without a seek.
+            assert!(bridge.configure("input_codec".into(), "auto".into()));
+        }
+
+        for (i, packet) in DTS.chunks(DTS.len() / 10).enumerate() {
+            let result = bridge.push_packet(RSlice::from_slice(packet), transport, 0x0B);
+            assert!(result.error_message.is_empty(), "{}", result.error_message);
+            assert!(!result.did_reset);
+            assert_eq!(result.frames.len(), 1);
+            assert_eq!(
+                result.frames[0].sample_count,
+                if i == 0 { 1536 } else { 512 }
+            );
+        }
+        let drained = bridge.drain();
+        assert!(
+            drained.error_message.is_empty(),
+            "{}",
+            drained.error_message
+        );
+        assert!(!drained.did_reset);
+        assert_eq!(drained.frames.len(), 1);
+        assert_eq!(
+            drained.frames[0].sample_count, 512,
+            "only the last DTS core"
+        );
+        assert!(bridge.drain().frames.is_empty());
+    }
+
+    #[cfg(feature = "dts")]
+    #[test]
+    fn a_drain_after_a_switch_away_from_eac3_emits_nothing_stale() {
+        switch_to_dts(RInputTransport::Iec61937);
+    }
+
+    #[cfg(feature = "dts")]
+    #[test]
+    fn a_drain_after_a_raw_switch_away_from_eac3_emits_nothing_stale() {
+        switch_to_dts(RInputTransport::Raw);
+    }
+
+    /// Returning to E-AC-3 releases the last DTS frame. Only the new
+    /// E-AC-3 unit is left for the drain.
+    #[cfg(feature = "dts")]
+    #[test]
+    fn eac3_returning_after_a_switch_emits_nothing_stale() {
+        const DTS: &[u8] = include_bytes!("../../harletty/tests/fixtures/dts_core_tone_10f.dts");
+        let mut bridge = AtmosBridge::new(false);
+        let eac3 = |bridge: &mut AtmosBridge| {
+            bridge.push_packet(
+                RSlice::from_slice(INDEPENDENT),
+                RInputTransport::Iec61937,
+                0x15,
+            )
+        };
+        assert!(eac3(&mut bridge).frames.is_empty());
+        for frame in DTS.chunks(DTS.len() / 10) {
+            bridge.push_packet(RSlice::from_slice(frame), RInputTransport::Iec61937, 0x0B);
+        }
+        let back = eac3(&mut bridge);
+        assert!(back.error_message.is_empty(), "{}", back.error_message);
+        assert_eq!(back.frames.len(), 1);
+        assert_eq!(back.frames[0].sample_count, 512);
+        let drained = bridge.drain();
+        assert_eq!(drained.frames.len(), 1);
+        assert_eq!(drained.frames[0].sample_count, 1536);
+        assert!(bridge.drain().frames.is_empty());
     }
 }

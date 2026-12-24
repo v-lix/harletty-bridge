@@ -67,10 +67,12 @@ and follow the three steps for your OS below.
 > **Match the bridges to your Omniphony.** A bridge loads only in an
 > Omniphony built against the same `bridge_api` minor version, so each
 > release says at the top of its notes which Omniphony it requires
-> ("Requires Omniphony ≥ …"). The current `main` requires **Omniphony
+> ("Requires Omniphony ≥ …"). Upstream `main` requires **Omniphony
 > 0.7.0**, the first release with `bridge_api` 0.6, which loads several
 > bridges at once, or a later one that still has `bridge_api` 0.6. Older
-> hosts (Omniphony 0.6.x and before) refuse the plugins. When a host loads a plugin, its log shows what it was built
+> hosts (Omniphony 0.6.x and before) refuse the plugins. This branch needs
+> `bridge_api` 0.7 from [v-lix/Omniphony on binaural](https://github.com/v-lix/Omniphony/tree/binaural)
+> for the end-of-stream drain. When a host loads an upstream plugin, its log shows what it was built
 > from, e.g.
 > `harletty-dolby-bridge 0.10.0 (bridge_api 0.6.0, Omniphony 353e135f…)`.
 
@@ -251,6 +253,9 @@ in Omniphony).
 | [`mpv-omniphony`](https://github.com/mgth/mpv-omniphony) | mpv patched with the `ad_orender` audio decoder; embeds `liborender` so mpv plays Atmos with full object rendering instead of FFmpeg's downmix. |
 
 ## Build from source
+
+For this branch, use `git clone -b binaural https://github.com/v-lix/Omniphony`
+beside this checkout. The release pin and clone commands below are for upstream.
 
 Only needed if you want to hack on the bridge or there's no prebuilt
 artifact for your platform. Requires a Rust toolchain **and a checkout of

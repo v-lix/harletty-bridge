@@ -22,7 +22,7 @@ bridge-perf = ["bridge-family-dolby/bridge-perf"]
 truehd-simd = ["bridge-family-dolby/truehd-simd"]
 
 [dependencies]
-bridge_api = { version = "0.6.0", path = "../../Omniphony/omniphony-renderer/bridge_api" }
+bridge_api = { version = "0.7.0", path = "../../Omniphony/omniphony-renderer/bridge_api" }
 bridge-common = { version = "0.10.0", path = "../bridge-common" }
 bridge-family-dolby = { version = "0.10.0", path = "../bridge-family-dolby", default-features = false }
 abi_stable = "0.11"

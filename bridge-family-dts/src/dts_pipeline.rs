@@ -293,12 +293,18 @@ impl DtsPipeline {
         if !std::mem::take(&mut self.fed) {
             return AfterPush::Continue;
         }
-        // The Auro stage first: what it holds is older than a frame the
-        // drain decodes now.
-        self.auro.flush(&mut result.frames);
-        let after = drain_dts(self, shared, result, true);
+        let after = self.drain(shared, result);
         self.buf.clear();
         self.hd_decoder.drop_partial_frame();
+        after
+    }
+
+    /// Emit complete frames in order. Only a stream change or reset drops
+    /// partial input: a host may keep feeding the same stream after a drain.
+    pub fn drain(&mut self, shared: &mut SharedState, result: &mut RPushResult) -> AfterPush {
+        // Auro holds older audio than the last core waiting for an EXSS.
+        self.auro.flush(&mut result.frames);
+        let after = drain_dts(self, shared, result, true);
         self.auro.reset();
         after
     }

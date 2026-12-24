@@ -82,6 +82,10 @@ impl FamilyPipeline for DtsPipeline {
         DtsPipeline::leave(self, shared, out)
     }
 
+    fn drain(&mut self, shared: &mut SharedState, out: &mut RPushResult) -> AfterPush {
+        DtsPipeline::drain(self, shared, out)
+    }
+
     fn is_ready(&self) -> bool {
         DtsPipeline::is_ready(self)
     }

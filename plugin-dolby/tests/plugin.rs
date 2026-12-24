@@ -134,3 +134,64 @@ fn a_dolby_stream_is_claimed_and_decoded() {
         assert!(bridge.set_drc_mode(mode.into()), "{mode}");
     }
 }
+
+/// The E-AC-3 unit the bridge holds until the next access unit is released
+/// by a drain at the end of the stream, once, and thrown away by a reset.
+#[test]
+fn a_drain_emits_the_held_eac3_unit_once() {
+    const INDEPENDENT: &[u8] = include_bytes!("../../eac3/tests/data/aht_independent_stereo.bin");
+    let mut bridge = lib().new_bridge()(false);
+    let pushed = bridge.push_packet(RSlice::from_slice(INDEPENDENT), RInputTransport::Raw, 0);
+    assert!(pushed.frames.is_empty(), "the unit is held, not emitted");
+    let drained = bridge.drain();
+    assert!(
+        drained.error_message.is_empty(),
+        "{}",
+        drained.error_message
+    );
+    assert_eq!(drained.frames.len(), 1);
+    assert!(
+        bridge.drain().frames.is_empty(),
+        "a second drain finds nothing"
+    );
+
+    bridge.push_packet(RSlice::from_slice(INDEPENDENT), RInputTransport::Raw, 0);
+    bridge.reset();
+    assert!(bridge.drain().frames.is_empty(), "a reset discards it");
+}
+
+/// Another stream's burst releases the held E-AC-3 unit at once, so a drain
+/// after it emits nothing stale; back on E-AC-3, the drain emits only the
+/// new unit.
+#[test]
+fn a_drain_after_another_stream_emits_nothing_stale() {
+    const INDEPENDENT: &[u8] = include_bytes!("../../eac3/tests/data/aht_independent_stereo.bin");
+    const DTS: &[u8] = include_bytes!("../../harletty/tests/fixtures/dts_core_tone_10f.dts");
+    let mut bridge = lib().new_bridge()(false);
+    let eac3 = |bridge: &mut bridge_api::FormatBridgeBox| {
+        bridge.push_packet(
+            RSlice::from_slice(INDEPENDENT),
+            RInputTransport::Iec61937,
+            0x15,
+        )
+    };
+    assert!(eac3(&mut bridge).frames.is_empty(), "the unit is held");
+
+    let dts = bridge.push_packet(
+        RSlice::from_slice(&DTS[..DTS.len() / 10]),
+        RInputTransport::Iec61937,
+        0x0B,
+    );
+    assert!(!dts.did_reset);
+    assert_eq!(dts.frames.len(), 1, "the DTS burst releases the held unit");
+    assert_eq!(dts.frames[0].sample_count, 1536);
+    assert!(bridge.drain().frames.is_empty(), "nothing stale is left");
+
+    let back = eac3(&mut bridge);
+    assert!(back.error_message.is_empty(), "{}", back.error_message);
+    assert!(back.frames.is_empty(), "the new unit is held");
+    let drained = bridge.drain();
+    assert_eq!(drained.frames.len(), 1, "only the new unit");
+    assert_eq!(drained.frames[0].sample_count, 1536);
+    assert!(bridge.drain().frames.is_empty());
+}
